@@ -33,6 +33,7 @@
 #include "Object3d.h"
 #include "ModelManager.h"
 #include "Skybox.h"
+#include "Animation.h"
 
 using namespace Microsoft::WRL;
 
@@ -999,7 +1000,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
 	// 2. ここでモデルをロードします（ファイルパスを指定）
 	// これにより、ModelManager内の map にモデルデータが保管されます
-	ModelManager::GetInstance()->LoadModel("plane.obj");
+	ModelManager::GetInstance()->LoadModel("AnimatedCube.gltf");
 	// 他のモデルを使う場合はここに追加します
     ModelManager::GetInstance()->LoadModel("axis.obj");
 
@@ -1009,7 +1010,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	// 1体目のオブジェクト（左側）
 	Object3d* object3d_1 = new Object3d();
 	object3d_1->Initialize(object3dCommon);
-	object3d_1->SetModel("plane.obj"); // 新しく作った文字列版の SetModel を使用
+	object3d_1->SetModel("AnimatedCube.gltf");
 	object3d_1->SetTranslate({ -2.0f, 0.0f, 0.0f }); // 少し左にずらす
 	object3d_1->SetRotate({ 0.0f, 3.14f, 0.0f });
 
@@ -1023,6 +1024,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	//deltaTimeの設定
 	const float kDeltaTime = 1.0f / 60.0f;
 
+	Animation animation = LoadAnimationFile("resources", "AnimatedCube.gltf");
+	float animationTime = 0.0f;
+
 	//ウィンドウの×ボタンが押されるまでループ
 	while (true) {
 
@@ -1034,6 +1038,22 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 		{
 			//入力の更新  <= ❌ 初期化時に一度だけ呼ばれている
 			input->Update();
+
+			animationTime += kDeltaTime;
+			animationTime = std::fmod(animationTime, animation.duration);
+
+			if (!animation.nodeAnimations.empty()) {
+				auto it = animation.nodeAnimations.begin();
+				NodeAnimation& rootNodeAnimation = it->second;
+
+				Math::Vector3 translate = CalculateValue(rootNodeAnimation.translate, animationTime);
+				Math::Quaternion rotate = CalculateValue(rootNodeAnimation.rotate, animationTime);
+				Math::Vector3 scale = CalculateValue(rootNodeAnimation.scale, animationTime);
+
+				Math::Matrix4x4 localMatrix = Math::MakeAffineMatrix(scale, rotate, translate);
+
+				object3d_1->SetLocalMatrix(localMatrix);
+			}
 
 
 			static float uvOffsetX = 0.0f;
@@ -1201,7 +1221,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 			// 描画
 			
 			//左
-			//object3d_1->Draw();
+			object3d_1->Draw();
 			//右
 			//object3d_2->Draw();
 

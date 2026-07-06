@@ -64,4 +64,5 @@ private: // メンバ関数 (Object3dから引っ越し)
     void CreateMaterialData();
     void LoadObjFile(const std::string& directoryPath, const std::string& filename);
     static MaterialData LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename);
+    void LoadGltfFile(const std::string& directoryPath, const std::string& filename);
 };

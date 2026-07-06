@@ -81,6 +81,8 @@ private: // メンバ変数
     Math::Transform transform;
     Math::Transform cameraTransform;
 
+    Math::Matrix4x4 localMatrix_ = Math::MakeIdentity4x4();
+
     // 読み込んだモデルデータを保持する変数
     //ModelData modelData;
 
@@ -116,6 +118,7 @@ public:
     void SetScale(const Math::Vector3& scale) { transform.scale = scale; }
     void SetRotate(const Math::Vector3& rotate) { transform.rotate = rotate; }
     void SetTranslate(const Math::Vector3& translate) { transform.translate = translate; }
+    void SetLocalMatrix(const Math::Matrix4x4& localMatrix) { localMatrix_ = localMatrix; }
 
     // --- 追加：getter ---
     const Math::Vector3& GetScale() const { return transform.scale; }

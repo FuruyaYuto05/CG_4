@@ -6,11 +6,21 @@
 #include <sstream>
 #include <cassert>
 
+#include <assimp/Importer.hpp>
+#include <assimp/scene.h>
+#include <assimp/postprocess.h>
+
 void Model::Initialize(ModelCommon* modelCommon, const std::string& directoryPath, const std::string& filename) {
     modelCommon_ = modelCommon;
 
     // モデル読み込み
-    LoadObjFile(directoryPath, filename);
+    if (filename.ends_with(".obj")) {
+        LoadObjFile(directoryPath, filename);
+    } else if (filename.ends_with(".gltf") || filename.ends_with(".glb")) {
+        LoadGltfFile(directoryPath, filename);
+    } else {
+        assert(false);
+    }
 
     // テクスチャ読み込みと番号取得
     TextureManager::GetInstance()->LoadTexture(modelData_.material.textureFilePath);
@@ -126,6 +136,95 @@ void Model::LoadObjFile(const std::string& directoryPath, const std::string& fil
         }
     }
 }
+
+
+void Model::LoadGltfFile(const std::string& directoryPath, const std::string& filename)
+{
+    Assimp::Importer importer;
+
+    std::string filePath = directoryPath + "/" + filename;
+
+    const aiScene* scene = importer.ReadFile(
+        filePath.c_str(),
+        aiProcess_Triangulate
+    );
+
+    assert(scene);
+    assert(scene->HasMeshes());
+
+    modelData_.vertices.clear();
+
+    // まずテクスチャが取れなかった場合の保険
+    modelData_.material.textureFilePath = "resources/uvChecker.png";
+
+    // materialからテクスチャパスを取得
+    if (scene->HasMaterials()) {
+        aiMaterial* material = scene->mMaterials[0];
+
+        aiString textureFilePath;
+
+        if (material->GetTexture(aiTextureType_DIFFUSE, 0, &textureFilePath) == AI_SUCCESS ||
+            material->GetTexture(aiTextureType_BASE_COLOR, 0, &textureFilePath) == AI_SUCCESS) {
+
+            modelData_.material.textureFilePath =
+                directoryPath + "/" + textureFilePath.C_Str();
+        }
+    }
+
+    for (uint32_t meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex) {
+        aiMesh* mesh = scene->mMeshes[meshIndex];
+
+        assert(mesh->HasPositions());
+
+        for (uint32_t faceIndex = 0; faceIndex < mesh->mNumFaces; ++faceIndex) {
+            aiFace& face = mesh->mFaces[faceIndex];
+
+            assert(face.mNumIndices == 3);
+
+            // X反転するので、三角形の順番も逆にする
+            for (int32_t element = 2; element >= 0; --element) {
+                uint32_t vertexIndex = face.mIndices[element];
+
+                aiVector3D& positionAssimp = mesh->mVertices[vertexIndex];
+
+                Math::Vector4 position = {
+                    -float(positionAssimp.x),
+                     float(positionAssimp.y),
+                     float(positionAssimp.z),
+                     1.0f
+                };
+
+                Math::Vector2 texcoord = { 0.0f, 0.0f };
+                if (mesh->HasTextureCoords(0)) {
+                    aiVector3D& texcoordAssimp = mesh->mTextureCoords[0][vertexIndex];
+                    texcoord = {
+                        float(texcoordAssimp.x),
+                        float(texcoordAssimp.y)
+                    };
+                }
+
+                Math::Vector3 normal = { 0.0f, 0.0f, 1.0f };
+                if (mesh->HasNormals()) {
+                    aiVector3D& normalAssimp = mesh->mNormals[vertexIndex];
+                    normal = {
+                        -float(normalAssimp.x),
+                         float(normalAssimp.y),
+                         float(normalAssimp.z)
+                    };
+                }
+
+                VertexData vertex = {
+                    position,
+                    texcoord,
+                    normal
+                };
+
+                modelData_.vertices.push_back(vertex);
+            }
+        }
+    }
+}
+
 
 Model::MaterialData Model::LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename) {
     MaterialData materialData;
