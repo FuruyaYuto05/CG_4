@@ -6,6 +6,7 @@
 #include "Math.h"
 #include <optional>
 #include <map>
+#include <cstdint>
 
 
 // 前方宣言
@@ -60,6 +61,7 @@ public: // 構造体 (Object3dから引っ越し)
 
     struct ModelData {
         std::vector<VertexData> vertices;
+        std::vector<uint32_t> indices;
         MaterialData material;
         Node rootNode;
     };
@@ -79,6 +81,11 @@ private: // メンバ変数
     Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource_;
     VertexData* vertexData_ = nullptr;
     D3D12_VERTEX_BUFFER_VIEW vertexBufferView_{};
+
+    // IndexBuffer
+    Microsoft::WRL::ComPtr<ID3D12Resource> indexResource_;
+    uint32_t* mappedIndex_ = nullptr;
+    D3D12_INDEX_BUFFER_VIEW indexBufferView_{};
 
     // マテリアルリソース関連 (Object3dから引っ越し)
     Microsoft::WRL::ComPtr<ID3D12Resource> materialResource_;
@@ -109,4 +116,5 @@ private: // メンバ関数 (Object3dから引っ越し)
     void LoadObjFile(const std::string& directoryPath, const std::string& filename);
     static MaterialData LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename);
     void LoadGltfFile(const std::string& directoryPath, const std::string& filename);
+    void CreateIndexData();
 };

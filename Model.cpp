@@ -31,6 +31,7 @@ void Model::Initialize(ModelCommon* modelCommon, const std::string& directoryPat
 
     // 頂点とマテリアルのデータ作成
     CreateVertexData();
+    CreateIndexData();
     CreateMaterialData();
 
     std::string logPath = "Model Loaded: " + filename + ", TexturePath: [" + modelData_.material.textureFilePath + "]\n";
@@ -50,6 +51,38 @@ void Model::CreateVertexData() {
     vertexBufferView_.StrideInBytes = sizeof(VertexData);
 }
 
+void Model::CreateIndexData()
+{
+    // OBJなど、まだIndexがないモデル用の保険
+    if (modelData_.indices.empty()) {
+        modelData_.indices.resize(modelData_.vertices.size());
+
+        for (uint32_t index = 0; index < modelData_.indices.size(); ++index) {
+            modelData_.indices[index] = index;
+        }
+    }
+
+    indexResource_ = modelCommon_->GetDxCommon()->CreateBufferResource(
+        sizeof(uint32_t) * modelData_.indices.size()
+    );
+
+    indexResource_->Map(
+        0,
+        nullptr,
+        reinterpret_cast<void**>(&mappedIndex_)
+    );
+
+    std::memcpy(
+        mappedIndex_,
+        modelData_.indices.data(),
+        sizeof(uint32_t) * modelData_.indices.size()
+    );
+
+    indexBufferView_.BufferLocation = indexResource_->GetGPUVirtualAddress();
+    indexBufferView_.SizeInBytes = UINT(sizeof(uint32_t) * modelData_.indices.size());
+    indexBufferView_.Format = DXGI_FORMAT_R32_UINT;
+}
+
 void Model::CreateMaterialData() {
     materialResource_ = modelCommon_->GetDxCommon()->CreateBufferResource(sizeof(Material));
     materialResource_->Map(0, nullptr, reinterpret_cast<void**>(&materialData_));
@@ -61,17 +94,32 @@ void Model::CreateMaterialData() {
 void Model::Draw() {
     ID3D12GraphicsCommandList* commandList = modelCommon_->GetDxCommon()->GetCommandList();
 
-    // 1. 頂点バッファの設定
+    // 頂点バッファ
     commandList->IASetVertexBuffers(0, 1, &vertexBufferView_);
 
-    // 2. マテリアル定数バッファの設定
-    commandList->SetGraphicsRootConstantBufferView(0, materialResource_->GetGPUVirtualAddress());
+    // IndexBuffer
+    commandList->IASetIndexBuffer(&indexBufferView_);
 
-    // 3. テクスチャ（SRV）の設定
-    commandList->SetGraphicsRootDescriptorTable(2, TextureManager::GetInstance()->GetSrvHandleGPU(modelData_.material.textureIndex));
+    // マテリアル
+    commandList->SetGraphicsRootConstantBufferView(
+        0,
+        materialResource_->GetGPUVirtualAddress()
+    );
 
-    // 4. 描画コマンド (DrawCall)
-    commandList->DrawInstanced(UINT(modelData_.vertices.size()), 1, 0, 0);
+    // テクスチャ
+    commandList->SetGraphicsRootDescriptorTable(
+        2,
+        TextureManager::GetInstance()->GetSrvHandleGPU(modelData_.material.textureIndex)
+    );
+
+    // Index描画
+    commandList->DrawIndexedInstanced(
+        UINT(modelData_.indices.size()),
+        1,
+        0,
+        0,
+        0
+    );
 }
 
 // ※ LoadObjFile と LoadMaterialTemplateFile の中身は Object3d.cpp からそのままコピーしてください。
@@ -88,7 +136,8 @@ void Model::LoadObjFile(const std::string& directoryPath, const std::string& fil
     std::ifstream file(directoryPath + "/" + filename);
     assert(file.is_open());
 
-    modelData_.vertices.clear(); // メンバ変数名に注意
+    modelData_.vertices.clear();
+    modelData_.indices.clear();
 
     while (std::getline(file, line)) {
         std::string identifier;
@@ -187,51 +236,51 @@ void Model::LoadGltfFile(const std::string& directoryPath, const std::string& fi
         aiMesh* mesh = scene->mMeshes[meshIndex];
 
         assert(mesh->HasPositions());
+        assert(mesh->HasNormals());
+        assert(mesh->HasTextureCoords(0));
 
+        uint32_t vertexOffset = static_cast<uint32_t>(modelData_.vertices.size());
+
+        // 頂点数分だけ先に確保
+        modelData_.vertices.resize(modelData_.vertices.size() + mesh->mNumVertices);
+
+        // 頂点解析
+        for (uint32_t vertexIndex = 0; vertexIndex < mesh->mNumVertices; ++vertexIndex) {
+            aiVector3D& positionAssimp = mesh->mVertices[vertexIndex];
+            aiVector3D& normalAssimp = mesh->mNormals[vertexIndex];
+            aiVector3D& texcoordAssimp = mesh->mTextureCoords[0][vertexIndex];
+
+            VertexData& vertex = modelData_.vertices[vertexOffset + vertexIndex];
+
+            vertex.position = {
+                -float(positionAssimp.x),
+                 float(positionAssimp.y),
+                 float(positionAssimp.z),
+                 1.0f
+            };
+
+            vertex.texcoord = {
+                float(texcoordAssimp.x),
+                float(texcoordAssimp.y)
+            };
+
+            vertex.normal = {
+                -float(normalAssimp.x),
+                 float(normalAssimp.y),
+                 float(normalAssimp.z)
+            };
+        }
+
+        // Index解析
         for (uint32_t faceIndex = 0; faceIndex < mesh->mNumFaces; ++faceIndex) {
             aiFace& face = mesh->mFaces[faceIndex];
 
             assert(face.mNumIndices == 3);
 
-            // X反転するので、三角形の順番も逆にする
-            for (int32_t element = 2; element >= 0; --element) {
+            for (uint32_t element = 0; element < face.mNumIndices; ++element) {
                 uint32_t vertexIndex = face.mIndices[element];
 
-                aiVector3D& positionAssimp = mesh->mVertices[vertexIndex];
-
-                Math::Vector4 position = {
-                    -float(positionAssimp.x),
-                     float(positionAssimp.y),
-                     float(positionAssimp.z),
-                     1.0f
-                };
-
-                Math::Vector2 texcoord = { 0.0f, 0.0f };
-                if (mesh->HasTextureCoords(0)) {
-                    aiVector3D& texcoordAssimp = mesh->mTextureCoords[0][vertexIndex];
-                    texcoord = {
-                        float(texcoordAssimp.x),
-                        float(texcoordAssimp.y)
-                    };
-                }
-
-                Math::Vector3 normal = { 0.0f, 0.0f, 1.0f };
-                if (mesh->HasNormals()) {
-                    aiVector3D& normalAssimp = mesh->mNormals[vertexIndex];
-                    normal = {
-                        -float(normalAssimp.x),
-                         float(normalAssimp.y),
-                         float(normalAssimp.z)
-                    };
-                }
-
-                VertexData vertex = {
-                    position,
-                    texcoord,
-                    normal
-                };
-
-                modelData_.vertices.push_back(vertex);
+                modelData_.indices.push_back(vertexOffset + vertexIndex);
             }
         }
     }
