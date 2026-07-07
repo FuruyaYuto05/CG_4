@@ -28,11 +28,18 @@ namespace Math {
 		Vector3 translate;
 	};
 
+
 	struct Quaternion {
 		float x;
 		float y;
 		float z;
 		float w;
+	};
+
+	struct QuaternionTransform {
+		Vector3 scale;
+		Quaternion rotate;
+		Vector3 translate;
 	};
 
 	// 数学関数の前方宣言

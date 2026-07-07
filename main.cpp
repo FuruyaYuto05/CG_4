@@ -34,6 +34,7 @@
 #include "ModelManager.h"
 #include "Skybox.h"
 #include "Animation.h"
+#include "Model.h"
 
 using namespace Microsoft::WRL;
 
@@ -576,7 +577,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	dxCommon->GetDevice()->CreateShaderResourceView(
 		instancingResource.Get(),
 		&instancingSrvDesc,
-		dxCommon->GetSRVCPUDescriptorHandle(3)
+		dxCommon->GetSRVCPUDescriptorHandle(500)
 	);
 
 
@@ -936,7 +937,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	D3D12_HEAP_PROPERTIES uploadHeapProperties{};
 	uploadHeapProperties.Type = D3D12_HEAP_TYPE_UPLOAD;
 
-	DirectX::ScratchImage mipImages = LoadTexture("resources/gradationLine.png");
+	DirectX::ScratchImage mipImages = LoadTexture("resources/effect/gradationLine.png");
 
 	ComPtr<ID3D12Resource> textureResource = dxCommon->CreateTextureResource(mipImages.GetMetadata());
 
@@ -954,7 +955,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	dxCommon->GetDevice()->CreateShaderResourceView(
 		textureResource.Get(), // ComPtrなので .Get()
 		&srvDesc,
-		dxCommon->GetSRVCPUDescriptorHandle(4) // 0番目のSRVヒープスロットを使用すると仮定
+		dxCommon->GetSRVCPUDescriptorHandle(501) // 0番目のSRVヒープスロットを使用すると仮定
 	);
 
 	//ID3D12Resource* indexResourceSprite = CreateBufferResource(device, sizeof(uint32_t) * 6);
@@ -1000,9 +1001,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
 	// 2. ここでモデルをロードします（ファイルパスを指定）
 	// これにより、ModelManager内の map にモデルデータが保管されます
-	ModelManager::GetInstance()->LoadModel("AnimatedCube.gltf");
+	ModelManager::GetInstance()->LoadModel("human/walk.gltf");
 	// 他のモデルを使う場合はここに追加します
     ModelManager::GetInstance()->LoadModel("axis.obj");
+
+	Model* animatedCubeModel = ModelManager::GetInstance()->FindModel("human/walk.gltf");
 
 	//Object3d* object3d = new Object3d();
 	//object3d->Initialize(object3dCommon);
@@ -1010,7 +1013,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	// 1体目のオブジェクト（左側）
 	Object3d* object3d_1 = new Object3d();
 	object3d_1->Initialize(object3dCommon);
-	object3d_1->SetModel("AnimatedCube.gltf");
+	object3d_1->SetModel("human/walk.gltf");
 	object3d_1->SetTranslate({ -2.0f, 0.0f, 0.0f }); // 少し左にずらす
 	object3d_1->SetRotate({ 0.0f, 3.14f, 0.0f });
 
@@ -1024,7 +1027,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	//deltaTimeの設定
 	const float kDeltaTime = 1.0f / 60.0f;
 
-	Animation animation = LoadAnimationFile("resources", "AnimatedCube.gltf");
+	Animation animation = LoadAnimationFile("resources/human", "walk.gltf");
 	float animationTime = 0.0f;
 
 	//ウィンドウの×ボタンが押されるまでループ
@@ -1042,19 +1045,23 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 			animationTime += kDeltaTime;
 			animationTime = std::fmod(animationTime, animation.duration);
 
-			if (!animation.nodeAnimations.empty()) {
-				auto it = animation.nodeAnimations.begin();
-				NodeAnimation& rootNodeAnimation = it->second;
+			//if (!animation.nodeAnimations.empty()) {
+			//	auto it = animation.nodeAnimations.begin();
+			//	NodeAnimation& rootNodeAnimation = it->second;
 
-				Math::Vector3 translate = CalculateValue(rootNodeAnimation.translate, animationTime);
-				Math::Quaternion rotate = CalculateValue(rootNodeAnimation.rotate, animationTime);
-				Math::Vector3 scale = CalculateValue(rootNodeAnimation.scale, animationTime);
+			//	Math::Vector3 translate = CalculateValue(rootNodeAnimation.translate, animationTime);
+			//	Math::Quaternion rotate = CalculateValue(rootNodeAnimation.rotate, animationTime);
+			//	Math::Vector3 scale = CalculateValue(rootNodeAnimation.scale, animationTime);
 
-				Math::Matrix4x4 localMatrix = Math::MakeAffineMatrix(scale, rotate, translate);
+			//	Math::Matrix4x4 localMatrix = Math::MakeAffineMatrix(scale, rotate, translate);
 
-				object3d_1->SetLocalMatrix(localMatrix);
+			//	object3d_1->SetLocalMatrix(localMatrix);
+			//}
+
+			// 02_01 Skeleton用：SkeletonにAnimationを適用
+			if (animatedCubeModel) {
+				animatedCubeModel->UpdateSkeleton(animation, animationTime);
 			}
-
 
 			static float uvOffsetX = 0.0f;
 			uvOffsetX += 0.01f;
@@ -1269,13 +1276,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 			// Instancing用SRV t0 / rootParameter[1]
 			commandList->SetGraphicsRootDescriptorTable(
 				1,
-				dxCommon->GetSRVGPUDescriptorHandle(3)
+				dxCommon->GetSRVGPUDescriptorHandle(500)
 			);
 
 			// Texture用SRV t0 / rootParameter[2]
 			commandList->SetGraphicsRootDescriptorTable(
 				2,
-				dxCommon->GetSRVGPUDescriptorHandle(4)
+				dxCommon->GetSRVGPUDescriptorHandle(501)
 			);
 
 			// リング描画

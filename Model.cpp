@@ -10,6 +10,8 @@
 #include <assimp/scene.h>
 #include <assimp/postprocess.h>
 
+#include "Animation.h"
+
 void Model::Initialize(ModelCommon* modelCommon, const std::string& directoryPath, const std::string& filename) {
     modelCommon_ = modelCommon;
 
@@ -144,6 +146,12 @@ void Model::LoadGltfFile(const std::string& directoryPath, const std::string& fi
 
     std::string filePath = directoryPath + "/" + filename;
 
+    std::string baseDirectory = directoryPath;
+
+    if (filename.find('/') != std::string::npos) {
+        baseDirectory += "/" + filename.substr(0, filename.find_last_of('/'));
+    }
+
     const aiScene* scene = importer.ReadFile(
         filePath.c_str(),
         aiProcess_Triangulate
@@ -151,6 +159,10 @@ void Model::LoadGltfFile(const std::string& directoryPath, const std::string& fi
 
     assert(scene);
     assert(scene->HasMeshes());
+
+    modelData_.rootNode = ReadNode(scene->mRootNode);
+
+    skeleton_ = CreateSkeleton(modelData_.rootNode);
 
     modelData_.vertices.clear();
 
@@ -167,7 +179,7 @@ void Model::LoadGltfFile(const std::string& directoryPath, const std::string& fi
             material->GetTexture(aiTextureType_BASE_COLOR, 0, &textureFilePath) == AI_SUCCESS) {
 
             modelData_.material.textureFilePath =
-                directoryPath + "/" + textureFilePath.C_Str();
+                baseDirectory + "/" + textureFilePath.C_Str();
         }
     }
 
@@ -225,6 +237,126 @@ void Model::LoadGltfFile(const std::string& directoryPath, const std::string& fi
     }
 }
 
+Model::Node Model::ReadNode(aiNode* node)
+{
+    Node result{};
+
+    aiVector3D scale;
+    aiQuaternion rotate;
+    aiVector3D translate;
+
+    node->mTransformation.Decompose(scale, rotate, translate);
+
+    result.transform.scale = {
+        float(scale.x),
+        float(scale.y),
+        float(scale.z)
+    };
+
+    result.transform.rotate = {
+         float(rotate.x),
+        -float(rotate.y),
+        -float(rotate.z),
+         float(rotate.w)
+    };
+
+    result.transform.translate = {
+        -float(translate.x),
+         float(translate.y),
+         float(translate.z)
+    };
+
+    result.localMatrix = Math::MakeAffineMatrix(
+        result.transform.scale,
+        result.transform.rotate,
+        result.transform.translate
+    );
+
+    result.name = node->mName.C_Str();
+
+    result.children.resize(node->mNumChildren);
+
+    for (uint32_t childIndex = 0; childIndex < node->mNumChildren; ++childIndex) {
+        result.children[childIndex] = ReadNode(node->mChildren[childIndex]);
+    }
+
+    return result;
+}
+
+Model::Skeleton Model::CreateSkeleton(const Node& rootNode)
+{
+    Skeleton skeleton;
+
+    skeleton.root = CreateJoint(rootNode, {}, skeleton.joints);
+
+    for (const Joint& joint : skeleton.joints) {
+        skeleton.jointMap.emplace(joint.name, joint.index);
+    }
+
+    Update(skeleton);
+
+    return skeleton;
+}
+
+void Model::Update(Skeleton& skeleton)
+{
+    // 親が必ず自分より若いindexになるようにCreateJointで追加しているので、
+    // 先頭から順番に更新すれば親のskeletonSpaceMatrixは更新済みになる
+    for (Joint& joint : skeleton.joints) {
+
+        joint.localMatrix = Math::MakeAffineMatrix(
+            joint.transform.scale,
+            joint.transform.rotate,
+            joint.transform.translate
+        );
+
+        if (joint.parent) {
+            joint.skeletonSpaceMatrix = Math::Multiply(
+                joint.localMatrix,
+                skeleton.joints[*joint.parent].skeletonSpaceMatrix
+            );
+        } else {
+            joint.skeletonSpaceMatrix = joint.localMatrix;
+        }
+    }
+}
+
+void Model::ApplyAnimation(Skeleton& skeleton, const Animation& animation, float animationTime)
+{
+    for (Joint& joint : skeleton.joints) {
+        if (auto it = animation.nodeAnimations.find(joint.name); it != animation.nodeAnimations.end()) {
+            const NodeAnimation& rootNodeAnimation = it->second;
+
+            joint.transform.translate = CalculateValue(rootNodeAnimation.translate, animationTime);
+            joint.transform.rotate = CalculateValue(rootNodeAnimation.rotate, animationTime);
+            joint.transform.scale = CalculateValue(rootNodeAnimation.scale, animationTime);
+        }
+    }
+}
+
+int32_t Model::CreateJoint(
+    const Node& node,
+    const std::optional<int32_t>& parent,
+    std::vector<Joint>& joints)
+{
+    Joint joint{};
+
+    joint.name = node.name;
+    joint.localMatrix = node.localMatrix;
+    joint.skeletonSpaceMatrix = Math::MakeIdentity4x4();
+    joint.transform = node.transform;
+    joint.index = int32_t(joints.size());
+    joint.parent = parent;
+
+    joints.push_back(joint);
+
+    for (const Node& child : node.children) {
+        int32_t childIndex = CreateJoint(child, joint.index, joints);
+        joints[joint.index].children.push_back(childIndex);
+    }
+
+    return joint.index;
+}
 
 Model::MaterialData Model::LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename) {
     MaterialData materialData;
@@ -242,4 +374,10 @@ Model::MaterialData Model::LoadMaterialTemplateFile(const std::string& directory
         }
     }
     return materialData;
+}
+
+void Model::UpdateSkeleton(const Animation& animation, float animationTime)
+{
+    ApplyAnimation(skeleton_, animation, animationTime);
+    Update(skeleton_);
 }

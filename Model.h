@@ -4,9 +4,14 @@
 #include <d3d12.h>
 #include <wrl.h>
 #include "Math.h"
+#include <optional>
+#include <map>
+
 
 // 前方宣言
 class ModelCommon;
+struct aiNode;
+struct Animation;
 
 // 3Dモデル
 class Model
@@ -30,10 +35,36 @@ public: // 構造体 (Object3dから引っ越し)
         uint32_t textureIndex = 0;
     };
 
+    struct Node {
+        Math::QuaternionTransform transform;
+        Math::Matrix4x4 localMatrix;
+        std::string name;
+        std::vector<Node> children;
+    };
+
+    struct Joint {
+        Math::QuaternionTransform transform; // Transform情報
+        Math::Matrix4x4 localMatrix;         // localMatrix
+        Math::Matrix4x4 skeletonSpaceMatrix; // skeletonSpaceでの変換行列
+        std::string name;                     // 名前
+        std::vector<int32_t> children;        // 子JointのIndexのリスト。いなければ空
+        int32_t index;                        // 自身のIndex
+        std::optional<int32_t> parent;        // 親JointのIndex。いなければnull
+    };
+
+    struct Skeleton {
+        int32_t root;                         // RootJointのIndex
+        std::map<std::string, int32_t> jointMap; // Joint名とIndexとの辞書
+        std::vector<Joint> joints;            // 所属しているJoint
+    };
+
     struct ModelData {
         std::vector<VertexData> vertices;
         MaterialData material;
+        Node rootNode;
     };
+
+
 
 private: // メンバ変数
     // モデル共通部のポインタ (新規追加)
@@ -41,6 +72,8 @@ private: // メンバ変数
 
     // Objファイルのデータ (Object3dから引っ越し)
     ModelData modelData_;
+
+    Skeleton skeleton_;
 
     // 頂点リソース関連 (Object3dから引っ越し)
     Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource_;
@@ -52,12 +85,23 @@ private: // メンバ変数
     Material* materialData_ = nullptr;
 
 
+    Node ReadNode(aiNode* node);
+
+    Skeleton CreateSkeleton(const Node& rootNode);
+    int32_t CreateJoint(const Node& node, const std::optional<int32_t>& parent, std::vector<Joint>& joints);
+
+    void ApplyAnimation(Skeleton& skeleton, const Animation& animation, float animationTime);
+
 public: // メンバ関数
     // 初期化
     // Model.h
     void Initialize(ModelCommon* modelCommon, const std::string& directoryPath, const std::string& filename);
 
+    void Update(Skeleton& skeleton);
+
     void Draw();
+
+    void UpdateSkeleton(const Animation& animation, float animationTime);
 
 private: // メンバ関数 (Object3dから引っ越し)
     void CreateVertexData();
