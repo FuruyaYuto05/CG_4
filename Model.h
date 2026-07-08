@@ -7,6 +7,10 @@
 #include <optional>
 #include <map>
 #include <cstdint>
+#include <array>
+#include <span>
+#include <utility>
+
 
 
 // 前方宣言
@@ -59,11 +63,56 @@ public: // 構造体 (Object3dから引っ越し)
         std::vector<Joint> joints;            // 所属しているJoint
     };
 
+    static const uint32_t kNumMaxInfluence = 4;
+
+    struct VertexInfluence {
+        std::array<float, kNumMaxInfluence> weights;
+        std::array<int32_t, kNumMaxInfluence> jointIndices;
+    };
+
+    static const uint32_t kNumMaxInfluence = 4;
+
+    struct VertexInfluence {
+        std::array<float, kNumMaxInfluence> weights;
+        std::array<int32_t, kNumMaxInfluence> jointIndices;
+    };
+
+    struct WellForGPU {
+        Math::Matrix4x4 skeletonSpaceMatrix;
+        Math::Matrix4x4 skeletonSpaceInverseTransposeMatrix;
+    };
+
+    struct SkinCluster {
+        // JointごとのInverseBindPoseMatrix
+        std::vector<Math::Matrix4x4> inverseBindPoseMatrices;
+
+        // Influence用
+        Microsoft::WRL::ComPtr<ID3D12Resource> influenceResource;
+        D3D12_VERTEX_BUFFER_VIEW influenceBufferView;
+        std::span<VertexInfluence> mappedInfluence;
+
+        // MatrixPalette用
+        Microsoft::WRL::ComPtr<ID3D12Resource> paletteResource;
+        std::span<WellForGPU> mappedPalette;
+        std::pair<D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE> paletteSrvHandle;
+    };
+
+    struct VertexWeightData {
+        float weight;
+        uint32_t vertexIndex;
+    };
+
+    struct JointWeightData {
+        Math::Matrix4x4 inverseBindPoseMatrix;
+        std::vector<VertexWeightData> vertexWeights;
+    };
+
     struct ModelData {
         std::vector<VertexData> vertices;
         std::vector<uint32_t> indices;
         MaterialData material;
         Node rootNode;
+        std::map<std::string, JointWeightData> skinClusterData;
     };
 
 
@@ -97,6 +146,8 @@ private: // メンバ変数
     Skeleton CreateSkeleton(const Node& rootNode);
     int32_t CreateJoint(const Node& node, const std::optional<int32_t>& parent, std::vector<Joint>& joints);
 
+    SkinCluster CreateSkinCluster(const Skeleton& skeleton,const ModelData& modelData);
+
     void ApplyAnimation(Skeleton& skeleton, const Animation& animation, float animationTime);
 
 public: // メンバ関数
@@ -105,6 +156,8 @@ public: // メンバ関数
     void Initialize(ModelCommon* modelCommon, const std::string& directoryPath, const std::string& filename);
 
     void Update(Skeleton& skeleton);
+
+    void Update(SkinCluster& skinCluster, const Skeleton& skeleton);
 
     void Draw();
 

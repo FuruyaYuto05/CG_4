@@ -5,6 +5,8 @@
 #include <fstream>
 #include <sstream>
 #include <cassert>
+#include <cstring>
+#include <algorithm>
 
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
@@ -138,6 +140,7 @@ void Model::LoadObjFile(const std::string& directoryPath, const std::string& fil
 
     modelData_.vertices.clear();
     modelData_.indices.clear();
+    modelData_.skinClusterData.clear();
 
     while (std::getline(file, line)) {
         std::string identifier;
@@ -214,6 +217,8 @@ void Model::LoadGltfFile(const std::string& directoryPath, const std::string& fi
     skeleton_ = CreateSkeleton(modelData_.rootNode);
 
     modelData_.vertices.clear();
+    modelData_.indices.clear();
+    modelData_.skinClusterData.clear();
 
     // まずテクスチャが取れなかった場合の保険
     modelData_.material.textureFilePath = "resources/uvChecker.png";
@@ -283,6 +288,41 @@ void Model::LoadGltfFile(const std::string& directoryPath, const std::string& fi
                 modelData_.indices.push_back(vertexOffset + vertexIndex);
             }
         }
+
+        // SkinCluster構築用データ取得
+        for (uint32_t boneIndex = 0; boneIndex < mesh->mNumBones; ++boneIndex) {
+            aiBone* bone = mesh->mBones[boneIndex];
+
+            std::string jointName = bone->mName.C_Str();
+
+            JointWeightData& jointWeightData =
+                modelData_.skinClusterData[jointName];
+
+            // AssimpのOffsetMatrixはInverseBindPoseMatrixなので、一度逆行列にしてBindPoseMatrixにする
+            aiMatrix4x4 bindPoseMatrixAssimp = bone->mOffsetMatrix;
+            bindPoseMatrixAssimp.Inverse();
+
+            aiVector3D scale;
+            aiQuaternion rotate;
+            aiVector3D translate;
+
+            bindPoseMatrixAssimp.Decompose(scale, rotate, translate);
+
+            Math::Matrix4x4 bindPoseMatrix = Math::MakeAffineMatrix(
+                { float(scale.x), float(scale.y), float(scale.z) },
+                { float(rotate.x), -float(rotate.y), -float(rotate.z), float(rotate.w) },
+                { -float(translate.x), float(translate.y), float(translate.z) }
+            );
+
+            jointWeightData.inverseBindPoseMatrix = Math::Inverse(bindPoseMatrix);
+
+            for (uint32_t weightIndex = 0; weightIndex < bone->mNumWeights; ++weightIndex) {
+                jointWeightData.vertexWeights.push_back({
+                    bone->mWeights[weightIndex].mWeight,
+                    vertexOffset + bone->mWeights[weightIndex].mVertexId
+                    });
+            }
+        }
     }
 }
 
@@ -347,6 +387,147 @@ Model::Skeleton Model::CreateSkeleton(const Node& rootNode)
     return skeleton;
 }
 
+Model::SkinCluster Model::CreateSkinCluster(
+    const Skeleton& skeleton,
+    const ModelData& modelData
+)
+{
+    SkinCluster skinCluster;
+
+    DirectXCommon* dxCommon = modelCommon_->GetDxCommon();
+
+    const uint32_t kSkinClusterPaletteSRVIndex = 502;
+
+    // palette用のResourceを確保
+    skinCluster.paletteResource = dxCommon->CreateBufferResource(
+        sizeof(WellForGPU) * skeleton.joints.size()
+    );
+
+    WellForGPU* mappedPalette = nullptr;
+
+    skinCluster.paletteResource->Map(
+        0,
+        nullptr,
+        reinterpret_cast<void**>(&mappedPalette)
+    );
+
+    skinCluster.mappedPalette = {
+        mappedPalette,
+        skeleton.joints.size()
+    };
+
+    // 初期値をIdentityにしておく
+    for (WellForGPU& palette : skinCluster.mappedPalette) {
+        palette.skeletonSpaceMatrix = Math::MakeIdentity4x4();
+        palette.skeletonSpaceInverseTransposeMatrix = Math::MakeIdentity4x4();
+    }
+
+    // palette用のSRVハンドルを設定
+    skinCluster.paletteSrvHandle.first =
+        dxCommon->GetSRVCPUDescriptorHandle(kSkinClusterPaletteSRVIndex);
+
+    skinCluster.paletteSrvHandle.second =
+        dxCommon->GetSRVGPUDescriptorHandle(kSkinClusterPaletteSRVIndex);
+
+    // palette用のSRVを作成
+    D3D12_SHADER_RESOURCE_VIEW_DESC paletteSrvDesc{};
+    paletteSrvDesc.Format = DXGI_FORMAT_UNKNOWN;
+    paletteSrvDesc.Shader4ComponentMapping =
+        D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    paletteSrvDesc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+    paletteSrvDesc.Buffer.FirstElement = 0;
+    paletteSrvDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
+    paletteSrvDesc.Buffer.NumElements = UINT(skeleton.joints.size());
+    paletteSrvDesc.Buffer.StructureByteStride = sizeof(WellForGPU);
+
+    dxCommon->GetDevice()->CreateShaderResourceView(
+        skinCluster.paletteResource.Get(),
+        &paletteSrvDesc,
+        skinCluster.paletteSrvHandle.first
+    );
+
+    // influence用のResourceを確保。頂点ごとにinfluence情報を追加できるようにする
+    skinCluster.influenceResource = dxCommon->CreateBufferResource(
+        sizeof(VertexInfluence) * modelData.vertices.size()
+    );
+
+    VertexInfluence* mappedInfluence = nullptr;
+
+    skinCluster.influenceResource->Map(
+        0,
+        nullptr,
+        reinterpret_cast<void**>(&mappedInfluence)
+    );
+
+    // 0埋め。weightを0にしておく
+    std::memset(
+        mappedInfluence,
+        0,
+        sizeof(VertexInfluence) * modelData.vertices.size()
+    );
+
+    skinCluster.mappedInfluence = {
+        mappedInfluence,
+        modelData.vertices.size()
+    };
+
+    // influence用のVBVを作成
+    skinCluster.influenceBufferView.BufferLocation =
+        skinCluster.influenceResource->GetGPUVirtualAddress();
+
+    skinCluster.influenceBufferView.SizeInBytes =
+        UINT(sizeof(VertexInfluence) * modelData.vertices.size());
+
+    skinCluster.influenceBufferView.StrideInBytes =
+        sizeof(VertexInfluence);
+
+    // InverseBindPoseMatrixを格納する場所を作成
+    skinCluster.inverseBindPoseMatrices.resize(skeleton.joints.size());
+
+    std::generate(
+        skinCluster.inverseBindPoseMatrices.begin(),
+        skinCluster.inverseBindPoseMatrices.end(),
+        []() {
+            return Math::MakeIdentity4x4();
+        }
+    );
+
+    // ModelDataを解析してInfluenceを埋める
+    for (const auto& jointWeight : modelData.skinClusterData) {
+
+        // modelDataに入っているJoint名が、Skeletonにあるか確認
+        auto it = skeleton.jointMap.find(jointWeight.first);
+
+        // Skeletonに存在しないJointなら飛ばす
+        if (it == skeleton.jointMap.end()) {
+            continue;
+        }
+
+        // JointごとのInverseBindPoseMatrixを保存
+        skinCluster.inverseBindPoseMatrices[it->second] =
+            jointWeight.second.inverseBindPoseMatrix;
+
+        // そのJointが影響する頂点Weightを反映
+        for (const auto& vertexWeight : jointWeight.second.vertexWeights) {
+
+            VertexInfluence& currentInfluence =
+                skinCluster.mappedInfluence[vertexWeight.vertexIndex];
+
+            // 1頂点につき最大4つまでJointの影響を入れる
+            for (uint32_t index = 0; index < kNumMaxInfluence; ++index) {
+
+                // 空いている場所に入れる
+                if (currentInfluence.weights[index] == 0.0f) {
+                    currentInfluence.weights[index] = vertexWeight.weight;
+                    currentInfluence.jointIndices[index] = it->second;
+                    break;
+                }
+            }
+        }
+    }
+    return skinCluster;
+}
+
 void Model::Update(Skeleton& skeleton)
 {
     // 親が必ず自分より若いindexになるようにCreateJointで追加しているので、
@@ -367,6 +548,26 @@ void Model::Update(Skeleton& skeleton)
         } else {
             joint.skeletonSpaceMatrix = joint.localMatrix;
         }
+    }
+}
+
+void Model::Update(SkinCluster& skinCluster, const Skeleton& skeleton)
+{
+    for (size_t jointIndex = 0; jointIndex < skeleton.joints.size(); ++jointIndex) {
+
+        assert(jointIndex < skinCluster.inverseBindPoseMatrices.size());
+        assert(jointIndex < skinCluster.mappedPalette.size());
+
+        skinCluster.mappedPalette[jointIndex].skeletonSpaceMatrix =
+            Math::Multiply(
+                skinCluster.inverseBindPoseMatrices[jointIndex],
+                skeleton.joints[jointIndex].skeletonSpaceMatrix
+            );
+
+        skinCluster.mappedPalette[jointIndex].skeletonSpaceInverseTransposeMatrix =
+            Math::Transpose(
+                Math::Inverse(skinCluster.mappedPalette[jointIndex].skeletonSpaceMatrix)
+            );
     }
 }
 
