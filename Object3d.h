@@ -46,6 +46,7 @@ public: // 構造体
     struct TransformationMatrix {
         Math::Matrix4x4 WVP;
         Math::Matrix4x4 World;
+        Math::Matrix4x4 WorldInverseTranspose;
     };
 
     struct DirectionalLight {

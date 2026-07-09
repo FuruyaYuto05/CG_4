@@ -34,6 +34,10 @@ void Model::Initialize(ModelCommon* modelCommon, const std::string& directoryPat
     // 頂点とマテリアルのデータ作成
     CreateVertexData();
     CreateIndexData();
+    if (!modelData_.skinClusterData.empty() && !skeleton_.joints.empty()) {
+        skinCluster_ = CreateSkinCluster(skeleton_, modelData_);
+    }
+
     CreateMaterialData();
 
     std::string logPath = "Model Loaded: " + filename + ", TexturePath: [" + modelData_.material.textureFilePath + "]\n";
@@ -97,8 +101,12 @@ void Model::Draw() {
     ID3D12GraphicsCommandList* commandList = modelCommon_->GetDxCommon()->GetCommandList();
 
     // 頂点バッファ
-    commandList->IASetVertexBuffers(0, 1, &vertexBufferView_);
+    D3D12_VERTEX_BUFFER_VIEW vbvs[2] = {
+        vertexBufferView_,
+        skinCluster_.influenceBufferView
+    };
 
+    commandList->IASetVertexBuffers(0, 2, vbvs);
     // IndexBuffer
     commandList->IASetIndexBuffer(&indexBufferView_);
 
@@ -112,6 +120,12 @@ void Model::Draw() {
     commandList->SetGraphicsRootDescriptorTable(
         2,
         TextureManager::GetInstance()->GetSrvHandleGPU(modelData_.material.textureIndex)
+    );
+
+    // MatrixPalette
+    commandList->SetGraphicsRootDescriptorTable(
+        4,
+        skinCluster_.paletteSrvHandle.second
     );
 
     // Index描画
@@ -628,6 +642,12 @@ Model::MaterialData Model::LoadMaterialTemplateFile(const std::string& directory
 
 void Model::UpdateSkeleton(const Animation& animation, float animationTime)
 {
+    // 2. AnimationをSkeletonに適用
     ApplyAnimation(skeleton_, animation, animationTime);
+
+    // 3. Skeletonの行列を更新
     Update(skeleton_);
+
+    // 4. SkinClusterのMatrixPaletteを更新
+    Update(skinCluster_, skeleton_);
 }

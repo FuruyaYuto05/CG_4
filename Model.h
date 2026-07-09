@@ -70,12 +70,6 @@ public: // 構造体 (Object3dから引っ越し)
         std::array<int32_t, kNumMaxInfluence> jointIndices;
     };
 
-    static const uint32_t kNumMaxInfluence = 4;
-
-    struct VertexInfluence {
-        std::array<float, kNumMaxInfluence> weights;
-        std::array<int32_t, kNumMaxInfluence> jointIndices;
-    };
 
     struct WellForGPU {
         Math::Matrix4x4 skeletonSpaceMatrix;
@@ -125,6 +119,7 @@ private: // メンバ変数
     ModelData modelData_;
 
     Skeleton skeleton_;
+	SkinCluster skinCluster_;
 
     // 頂点リソース関連 (Object3dから引っ越し)
     Microsoft::WRL::ComPtr<ID3D12Resource> vertexResource_;

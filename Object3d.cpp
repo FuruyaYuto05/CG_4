@@ -36,6 +36,7 @@ void Object3d::CreateTransformationMatrixData() {
     // 単位行列で初期化しておく
     transformationMatrixData->WVP = Math::MakeIdentity4x4();
     transformationMatrixData->World = Math::MakeIdentity4x4();
+    transformationMatrixData->WorldInverseTranspose = Math::MakeIdentity4x4();
 }
 
 void Object3d::CreateDirectionalLightData() {
@@ -76,8 +77,13 @@ void Object3d::Update() {
     );
 
     // 6. WVP行列を計算して定数バッファに書き込む
-    transformationMatrixData->WVP = Math::Multiply(worldMatrixWithLocal, Math::Multiply(viewMatrix, projectionMatrix));
+    transformationMatrixData->WVP =
+        Math::Multiply(worldMatrixWithLocal, Math::Multiply(viewMatrix, projectionMatrix));
+
     transformationMatrixData->World = worldMatrixWithLocal;
+
+    transformationMatrixData->WorldInverseTranspose =
+        Math::Transpose(Math::Inverse(worldMatrixWithLocal));
 }
 
 void Object3d::Draw() {

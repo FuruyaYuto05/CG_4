@@ -3,6 +3,8 @@
 struct TransformationMatrix
 {
     float32_t4x4 WVP;
+    float32_t4x4 World;
+    float32_t4x4 WorldInverseTranspose;
 };
 ConstantBuffer<TransformationMatrix> gTransformationMatrix : register(b0);
 
@@ -70,15 +72,22 @@ Skinned Skinning(VertexShaderInput input)
 
     return skinned;
 }
-
 VertexShaderOutput main(VertexShaderInput input)
 {
     VertexShaderOutput output;
 
+    // Skinningを行う
     Skinned skinned = Skinning(input);
 
     output.position = mul(skinned.position, gTransformationMatrix.WVP);
+
+    output.worldPosition = mul(skinned.position, gTransformationMatrix.World).xyz;
+
     output.texcoord = input.texcoord;
+
+    output.normal = normalize(
+        mul(skinned.normal, (float32_t3x3) gTransformationMatrix.WorldInverseTranspose)
+    );
 
     return output;
 }

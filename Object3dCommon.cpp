@@ -23,9 +23,16 @@ void Object3dCommon::CreateRootSignature()
     descriptorRange[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     descriptorRange[0].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
+    D3D12_DESCRIPTOR_RANGE descriptorRangeForMatrixPalette[1] = {};
+    descriptorRangeForMatrixPalette[0].BaseShaderRegister = 0; // t0
+    descriptorRangeForMatrixPalette[0].NumDescriptors = 1;
+    descriptorRangeForMatrixPalette[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    descriptorRangeForMatrixPalette[0].OffsetInDescriptorsFromTableStart =
+        D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
     // RootParmater作成
     // 平行光源用に rootParameters[3] まで確保
-    D3D12_ROOT_PARAMETER rootParameters[4] = {};
+    D3D12_ROOT_PARAMETER rootParameters[5] = {};
     rootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     rootParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[0].Descriptor.ShaderRegister = 0;
@@ -43,6 +50,11 @@ void Object3dCommon::CreateRootSignature()
     rootParameters[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     rootParameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
     rootParameters[3].Descriptor.ShaderRegister = 1;
+
+	rootParameters[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	rootParameters[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+	rootParameters[4].DescriptorTable.pDescriptorRanges = descriptorRangeForMatrixPalette;
+	rootParameters[4].DescriptorTable.NumDescriptorRanges = _countof(descriptorRangeForMatrixPalette);
 
     descriptionRootSignature.pParameters = rootParameters;
     descriptionRootSignature.NumParameters = _countof(rootParameters);
@@ -89,22 +101,43 @@ void Object3dCommon::CreateGraphicsPipeline()
     // ① 通常の Object3D 用パイプライン生成（元のコードを維持）
     // -------------------------------------------------------------
 
-    // 【Object3D用】インプットレイアウト（POSITION, TEXCOORD, NORMAL の3つ）
-    D3D12_INPUT_ELEMENT_DESC inputElementDesc[3] = {};
+    // 【Object3D用】インプットレイアウト
+    D3D12_INPUT_ELEMENT_DESC inputElementDesc[5] = {};
+
+    // POSITION
     inputElementDesc[0].SemanticName = "POSITION";
     inputElementDesc[0].SemanticIndex = 0;
     inputElementDesc[0].Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+    inputElementDesc[0].InputSlot = 0;
     inputElementDesc[0].AlignedByteOffset = D3D12_APPEND_ALIGNED_ELEMENT;
 
+    // TEXCOORD
     inputElementDesc[1].SemanticName = "TEXCOORD";
     inputElementDesc[1].SemanticIndex = 0;
     inputElementDesc[1].Format = DXGI_FORMAT_R32G32_FLOAT;
+    inputElementDesc[1].InputSlot = 0;
     inputElementDesc[1].AlignedByteOffset = D3D12_APPEND_ALIGNED_ELEMENT;
 
+    // NORMAL
     inputElementDesc[2].SemanticName = "NORMAL";
     inputElementDesc[2].SemanticIndex = 0;
     inputElementDesc[2].Format = DXGI_FORMAT_R32G32B32_FLOAT;
+    inputElementDesc[2].InputSlot = 0;
     inputElementDesc[2].AlignedByteOffset = D3D12_APPEND_ALIGNED_ELEMENT;
+
+    // WEIGHT
+    inputElementDesc[3].SemanticName = "WEIGHT";
+    inputElementDesc[3].SemanticIndex = 0;
+    inputElementDesc[3].Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+    inputElementDesc[3].InputSlot = 1;
+    inputElementDesc[3].AlignedByteOffset = D3D12_APPEND_ALIGNED_ELEMENT;
+
+    // INDEX
+    inputElementDesc[4].SemanticName = "INDEX";
+    inputElementDesc[4].SemanticIndex = 0;
+    inputElementDesc[4].Format = DXGI_FORMAT_R32G32B32A32_SINT;
+    inputElementDesc[4].InputSlot = 1;
+    inputElementDesc[4].AlignedByteOffset = D3D12_APPEND_ALIGNED_ELEMENT;
 
     D3D12_INPUT_LAYOUT_DESC inputLayOutDesc{};
     inputLayOutDesc.pInputElementDescs = inputElementDesc;
@@ -118,8 +151,11 @@ void Object3dCommon::CreateGraphicsPipeline()
     rastrizeDesc.FillMode = D3D12_FILL_MODE_SOLID;
 
     // 通常の Object3D 用シェーダーコンパイル
-    auto vertexShaderBlob = dxCommon_->CompileShader(L"resources/shaders/Object3d.VS.hlsl", L"vs_6_0");
+    //auto vertexShaderBlob = dxCommon_->CompileShader(L"resources/shaders/Object3d.VS.hlsl", L"vs_6_0");
     auto pixelShaderBlob = dxCommon_->CompileShader(L"resources/shaders/Object3d.PS.hlsl", L"ps_6_0");
+
+	// アニメーション用のシェーダーコンパイル
+    auto vertexShaderBlob = dxCommon_->CompileShader(L"resources/shaders/SkinningObject3d.VS.hlsl", L"vs_6_0");
 
     D3D12_GRAPHICS_PIPELINE_STATE_DESC graphicsPipelineStateDesc{};
     graphicsPipelineStateDesc.pRootSignature = rootSignature_;

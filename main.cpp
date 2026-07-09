@@ -1001,11 +1001,11 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
 	// 2. ここでモデルをロードします（ファイルパスを指定）
 	// これにより、ModelManager内の map にモデルデータが保管されます
-	ModelManager::GetInstance()->LoadModel("human/walk.gltf");
+	ModelManager::GetInstance()->LoadModel("human/sneakWalk.gltf");
 	// 他のモデルを使う場合はここに追加します
     ModelManager::GetInstance()->LoadModel("axis.obj");
 
-	Model* animatedCubeModel = ModelManager::GetInstance()->FindModel("human/walk.gltf");
+	Model* animatedCubeModel = ModelManager::GetInstance()->FindModel("human/sneakWalk.gltf");
 
 	//Object3d* object3d = new Object3d();
 	//object3d->Initialize(object3dCommon);
@@ -1013,7 +1013,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	// 1体目のオブジェクト（左側）
 	Object3d* object3d_1 = new Object3d();
 	object3d_1->Initialize(object3dCommon);
-	object3d_1->SetModel("human/walk.gltf");
+	object3d_1->SetModel("human/sneakWalk.gltf");
 	object3d_1->SetTranslate({ -2.0f, 0.0f, 0.0f }); // 少し左にずらす
 	object3d_1->SetRotate({ 0.0f, 3.14f, 0.0f });
 
@@ -1027,7 +1027,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 	//deltaTimeの設定
 	const float kDeltaTime = 1.0f / 60.0f;
 
-	Animation animation = LoadAnimationFile("resources/human", "walk.gltf");
+	Animation animation = LoadAnimationFile("resources/human", "sneakWalk.gltf");
 	float animationTime = 0.0f;
 
 	//ウィンドウの×ボタンが押されるまでループ
@@ -1044,6 +1044,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
 
 			animationTime += kDeltaTime;
 			animationTime = std::fmod(animationTime, animation.duration);
+
 
 			//if (!animation.nodeAnimations.empty()) {
 			//	auto it = animation.nodeAnimations.begin();
